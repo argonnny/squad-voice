@@ -94,12 +94,13 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
 
     const toggleMute = () => {
         if (!localStreamRef.current) return;
-        const track = localStreamRef.current.getAudioTracks();
-        if (track) {
-            track.enabled = !track.enabled;
-            setIsMuted(!track.enabled);
+        const tracks = localStreamRef.current.getAudioTracks();
+        if (tracks && tracks.length > 0) {
+            tracks[0].enabled = !tracks[0].enabled;
+            setIsMuted(!tracks[0].enabled);
         }
     };
+
 
     return (
         <div className="bg-[#2b2d31] px-4 py-3 border-b border-[#1e1f22] flex items-center justify-between flex-wrap gap-3">
