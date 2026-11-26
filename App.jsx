@@ -104,18 +104,21 @@ export default function App() {
         chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages]);
 
-    const handleCreateRoom = async (e) => {
-        e.preventDefault();
-        if (!newRoomName.trim()) return;
+    const handleCreateRoom = async () => {
+        const title = newRoomName.trim();
+        if (!title) {
+            alert('Сначала введи название комнаты!');
+            return;
+        }
 
         const { data, error } = await supabase
             .from('rooms')
-            .insert([{ name: newRoomName.trim() }])
+            .insert([{ name: title }])
             .select()
             .single();
 
         if (error) {
-            alert('Ошибка создания комнаты: ' + error.message);
+            alert('Ошибка базы: ' + error.message);
             return;
         }
 
@@ -125,7 +128,6 @@ export default function App() {
             setNewRoomName('');
         }
     };
-
 
     const handleSendMessage = async (e) => {
         e.preventDefault();
@@ -198,18 +200,23 @@ export default function App() {
                         ))}
                     </div>
 
-                    <form onSubmit={handleCreateRoom} className="mt-4 flex gap-1">
+                    <div className="mt-4 flex gap-1">
                         <input
                             type="text"
                             placeholder="Новая комната..."
                             value={newRoomName}
                             onChange={(e) => setNewRoomName(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Enter' && handleCreateRoom()}
                             className="w-full bg-[#1e1f22] text-xs text-white px-2.5 py-2 rounded-md focus:outline-none"
                         />
-                        <button type="submit" className="bg-[#1e1f22] hover:bg-indigo-600 p-2 rounded-md cursor-pointer">
+                        <button
+                            type="button"
+                            onClick={handleCreateRoom}
+                            className="bg-[#1e1f22] hover:bg-indigo-600 p-2 rounded-md cursor-pointer"
+                        >
                             <Plus className="w-4 h-4" />
                         </button>
-                    </form>
+                    </div>
                 </div>
 
                 <div className="bg-[#232428] p-3 flex items-center justify-between border-t border-[#1e1f22]">
