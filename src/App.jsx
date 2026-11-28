@@ -74,7 +74,8 @@ export default function App() {
         const rms = await fetchRooms();
         if (rms.length > 0 && currentProf) {
             const visible = getGroupRooms(rms, currentProf);
-            const firstOpen = visible.find((r) => !r.password) || visible;
+            const firstOpen = visible.find((r) => !r.password) || visible.at(0) || null;
+
             setActiveRoom((prev) => prev || firstOpen);
         }
         setLoading(false);
@@ -219,7 +220,6 @@ export default function App() {
             setAllRooms((prev) => [...prev, data]);
             setActiveRoom(data);
             setMobileMenuOpen(false);
-            setActiveRoom(getGroupRooms(updated, profile).at(0) || null);
         }
     };
 
@@ -229,7 +229,8 @@ export default function App() {
         const updated = allRooms.filter((r) => r.id !== roomId);
         setAllRooms(updated);
         if (activeRoom?.id === roomId) {
-            setActiveRoom(getGroupRooms(updated, profile) || null);
+            setActiveRoom(getGroupRooms(updated, profile).at(0) || null);
+
         }
     };
     const handleInviteUser = async () => {
