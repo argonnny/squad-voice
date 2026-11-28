@@ -1,26 +1,10 @@
 import React from 'react';
 import { Hash, Plus, LogOut, Flame, X, Lock, Shield, Trash2, MessageSquare, Settings } from 'lucide-react';
 
-export default function Sidebar({
-    rooms,
-    dmRooms,
-    activeRoom,
-    onOpenAdminModal,
-    onOpenSettings,
-    onDeleteRoom,
-    onSelectRoom,
-    onOpenCreateModal,
-    onStartDm,
-    onOpenAdminModal,
-    onDeleteRoom,
-    profile,
-    onLogout,
-    isOpen,
-    onClose,
-    getDmPartnerName,
-}) {
+export default function Sidebar({ rooms, dmRooms, activeRoom, onSelectRoom, onOpenCreateModal, onStartDm, onOpenAdminModal, onOpenSettings, onDeleteRoom, profile, onLogout, isOpen, onClose, getDmPartnerName }) {
     return (
         <>
+
             {isOpen && (
                 <div onClick={onClose} className="fixed inset-0 bg-black/60 z-30 md:hidden" />
             )}
