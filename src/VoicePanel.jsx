@@ -270,17 +270,17 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
 
 
                 );
-}
+
                 function RemoteAudio({stream, muted}) {
-                    const ref = useRef(null);
-                    useEffect(() => {
-                        if (ref.current && stream) {
+    const ref = useRef(null);
+    useEffect(() => {
+        if (ref.current && stream) {
                     ref.current.srcObject = stream;
-                    ref.current.play().catch((e) => console.warn('Play blocked:', e));
-                }
-}, [stream]);
-useEffect(() => {
-if (ref.current) ref.current.muted = muted;
-}, [muted]);
-                return ;
+            ref.current.play().catch((e) => console.warn('Play blocked:', e));
+        }
+    }, [stream]);
+    useEffect(() => {
+        if (ref.current) ref.current.muted = muted;
+    }, [muted]);
+                return <audio ref={ref} autoPlay playsInline />;
 }
