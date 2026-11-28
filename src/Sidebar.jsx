@@ -36,11 +36,11 @@ export default function Sidebar({
                     </div>
 
                     <div className="flex items-center justify-between px-2 mb-2">
-                        <span className="text-xs font-bold uppercase text-gray-400">Комнаты</span>
+                        <span className="text-xs font-bold uppercase text-gray-400">РљРѕРјРЅР°С‚С‹</span>
                         <button
                             type="button"
                             onClick={onOpenCreateModal}
-                            title="Создать комнату"
+                            title="РЎРѕР·РґР°С‚СЊ РєРѕРјРЅР°С‚Сѓ"
                             className="text-gray-400 hover:text-white hover:bg-[#35373c] p-1 rounded transition cursor-pointer"
                         >
                             <Plus className="w-4 h-4" />
@@ -80,7 +80,7 @@ export default function Sidebar({
                     </div>
                     <button
                         onClick={onLogout}
-                        title="Экстренный выход"
+                        title="Р­РєСЃС‚СЂРµРЅРЅС‹Р№ РІС‹С…РѕРґ"
                         className="p-2 rounded-md hover:bg-red-500/20 text-gray-400 hover:text-red-400 transition cursor-pointer"
                     >
                         <LogOut className="w-4 h-4" />
