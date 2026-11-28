@@ -3,7 +3,7 @@ import { PhoneCall, PhoneOff, Mic, MicOff, ShieldAlert, VolumeX, Volume2 } from 
 
 const ICE_CONFIG = {
     iceServers: [
-        { urls: 'stun:://google.com' },
+        { urls: 'stun:stun.l.google.com:19302' },
         {
             urls: 'turn:openrelay.metered.ca:80',
             username: 'openrelayproject',
