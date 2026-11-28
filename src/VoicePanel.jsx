@@ -13,6 +13,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
     const [isMuted, setIsMuted] = useState(false);
     const [clutchMode, setClutchMode] = useState(false);
     const [remoteStreams, setRemoteStreams] = useState([]);
+    const [connStatus, setConnStatus] = useState('');
 
     const localStreamRef = useRef(null);
     const peersRef = useRef({});
@@ -31,6 +32,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
 
             try {
                 if (payload.type === 'offer') {
+                    setConnStatus('Входящее соединение...');
                     const pc = createPeer(fromId);
                     await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
                     const answer = await pc.createAnswer();
@@ -52,7 +54,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
                     }
                 }
             } catch (err) {
-                console.error('Ошибка сигнала WebRTC:', err);
+                setConnStatus('Ошибка: ' + err.message);
             }
         };
 
@@ -76,6 +78,11 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
             });
         }
 
+        pc.onconnectionstatechange = () => {
+            if (pc.connectionState === 'connected') setConnStatus('Связь установлена');
+            if (pc.connectionState === 'failed') setConnStatus('Обрыв P2P');
+        };
+
         pc.onicecandidate = (e) => {
             if (e.candidate && channel) {
                 channel.send({
@@ -89,6 +96,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         pc.ontrack = (e) => {
             const stream = e.streams[0];
             if (stream) {
+                setConnStatus('Звук подключен');
                 setRemoteStreams((prev) => {
                     const filtered = prev.filter((s) => s.id !== remoteId);
                     return [...filtered, { id: remoteId, stream }];
@@ -101,36 +109,39 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
 
     const joinVoice = async () => {
         if (!channel) {
-            alert('Комната еще не подключена, подожди секунду или выбери комнату слева!');
+            alert('Выбери комнату слева перед входом в войс!');
             return;
         }
 
+        // Разблокируем аудиоконтекст на телефоне по клику пользователя
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+                const ctx = new AudioCtx();
+                if (ctx.state === 'suspended') await ctx.resume();
+            }
+        } catch { }
+
         let stream = null;
         try {
-            const savedMicId = localStorage.getItem('sv_mic_id');
             stream = await navigator.mediaDevices.getUserMedia({
                 audio: {
-                    deviceId: savedMicId && savedMicId !== 'default' ? { ideal: savedMicId } : undefined,
-                    echoCancellation: localStorage.getItem('sv_echo') !== 'false',
-                    noiseSuppression: localStorage.getItem('sv_noise') !== 'false',
-                    autoGainControl: localStorage.getItem('sv_autogain') !== 'false',
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true,
                 },
                 video: false,
             });
-        } catch {
-            // Если выбранный микрофон недоступен, берем стандартный микрофон устройства
-            try {
-                stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-            } catch (err) {
-                alert('Браузер не дал доступ к микрофону: ' + err.message);
-                return;
-            }
+        } catch (err) {
+            alert('Нет доступа к микрофону: ' + err.message);
+            return;
         }
 
         localStreamRef.current = stream;
         setInVoice(true);
         inVoiceRef.current = true;
         setIsMuted(false);
+        setConnStatus('В эфире');
 
         await channel.track({
             id: profile.id,
@@ -140,6 +151,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
 
         for (const u of voiceUsers) {
             if (u.id !== profile.id) {
+                setConnStatus('Звоним ' + u.username + '...');
                 const pc = createPeer(u.id);
                 const offer = await pc.createOffer();
                 await pc.setLocalDescription(offer);
@@ -163,6 +175,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         setInVoice(false);
         inVoiceRef.current = false;
         setClutchMode(false);
+        setConnStatus('');
         if (channel) await channel.untrack().catch(() => { });
     };
 
@@ -191,6 +204,9 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
                         {u.username}
                     </span>
                 ))}
+                {inVoice && connStatus && (
+                    <span className="text-[11px] text-indigo-400 ml-1">• {connStatus}</span>
+                )}
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -244,11 +260,11 @@ function RemoteAudio({ stream, muted }) {
     useEffect(() => {
         if (ref.current && stream) {
             ref.current.srcObject = stream;
-            ref.current.play().catch(() => { });
+            ref.current.play().catch((e) => console.warn('Play blocked:', e));
         }
     }, [stream]);
     useEffect(() => {
         if (ref.current) ref.current.muted = muted;
     }, [muted]);
-    return <audio ref={ref} autoPlay playsInline />;
+    return;
 }
