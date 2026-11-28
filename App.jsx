@@ -3,7 +3,8 @@ import { supabase } from './supabaseClient';
 import AuthScreen from './AuthScreen';
 import VoicePanel from './VoicePanel';
 import Sidebar from './Sidebar';
-import { Hash, Send, Menu } from 'lucide-react';
+import CreateRoomModal from './CreateRoomModal';
+import { Hash, Send, Menu, Lock } from 'lucide-react';
 
 export default function App() {
     const [user, setUser] = useState(null);
@@ -12,12 +13,13 @@ export default function App() {
 
     const [rooms, setRooms] = useState([]);
     const [activeRoom, setActiveRoom] = useState(null);
-    const [newRoomName, setNewRoomName] = useState('');
+    const [unlockedRooms, setUnlockedRooms] = useState({});
     const [messages, setMessages] = useState([]);
     const [msgText, setMsgText] = useState('');
     const [voiceUsers, setVoiceUsers] = useState([]);
     const [channel, setChannel] = useState(null);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const [createModalOpen, setCreateModalOpen] = useState(false);
 
     const chatEndRef = useRef(null);
 
@@ -50,7 +52,8 @@ export default function App() {
         const { data: rms } = await supabase.from('rooms').select('*').order('created_at', { ascending: true });
         if (rms && rms.length > 0) {
             setRooms(rms);
-            setActiveRoom((prev) => prev || rms);
+            const firstOpen = rms.find((r) => !r.password) || rms;
+            setActiveRoom((prev) => prev || firstOpen);
         }
         setLoading(false);
     };
@@ -101,20 +104,35 @@ export default function App() {
         chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages]);
 
-    const handleCreateRoom = async () => {
-        const title = newRoomName.trim();
-        if (!title) return;
+    const handleSelectRoom = (room) => {
+        if (room.password && !unlockedRooms[room.id]) {
+            const entered = prompt(`Комната "${room.name}" закрыта. Введи пароль:`);
+            if (entered !== room.password) {
+                if (entered !== null) alert('Неверный пароль!');
+                return;
+            }
+            setUnlockedRooms((prev) => ({ ...prev, [room.id]: true }));
+        }
+        setActiveRoom(room);
+    };
 
-        const { data, error } = await supabase.from('rooms').insert([{ name: title }]).select().single();
+    const handleCreateRoom = async ({ name, password }) => {
+        const { data, error } = await supabase
+            .from('rooms')
+            .insert([{ name, password }])
+            .select()
+            .single();
+
         if (error) {
-            alert('Ошибка: ' + error.message);
+            alert('Ошибка создания комнаты: ' + error.message);
             return;
         }
         if (data) {
             setRooms((prev) => (prev.some((r) => r.id === data.id) ? prev : [...prev, data]));
+            if (data.password) {
+                setUnlockedRooms((prev) => ({ ...prev, [data.id]: true }));
+            }
             setActiveRoom(data);
-            setNewRoomName('');
-            setMobileMenuOpen(false);
         }
     };
 
@@ -153,13 +171,17 @@ export default function App() {
 
     return (
         <div className="h-[100dvh] bg-[#313338] text-gray-100 flex overflow-hidden select-none relative">
+            <CreateRoomModal
+                isOpen={createModalOpen}
+                onClose={() => setCreateModalOpen(false)}
+                onCreate={handleCreateRoom}
+            />
+
             <Sidebar
                 rooms={rooms}
                 activeRoom={activeRoom}
-                onSelectRoom={setActiveRoom}
-                newRoomName={newRoomName}
-                setNewRoomName={setNewRoomName}
-                onCreateRoom={handleCreateRoom}
+                onSelectRoom={handleSelectRoom}
+                onOpenCreateModal={() => setCreateModalOpen(true)}
                 profile={profile}
                 onLogout={handlePanicLogout}
                 isOpen={mobileMenuOpen}
@@ -173,6 +195,7 @@ export default function App() {
                     </button>
                     <Hash className="w-5 h-5 text-gray-400 mr-1 shrink-0" />
                     <span className="truncate">{activeRoom?.name}</span>
+                    {activeRoom?.password && <Lock className="w-4 h-4 text-amber-400 ml-2 shrink-0" />}
                 </div>
 
                 <VoicePanel profile={profile} channel={channel} voiceUsers={voiceUsers} />

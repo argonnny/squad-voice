@@ -1,13 +1,11 @@
 import React from 'react';
-import { Hash, Plus, LogOut, Flame, X } from 'lucide-react';
+import { Hash, Plus, LogOut, Flame, X, Lock } from 'lucide-react';
 
 export default function Sidebar({
     rooms,
     activeRoom,
     onSelectRoom,
-    newRoomName,
-    setNewRoomName,
-    onCreateRoom,
+    onOpenCreateModal,
     profile,
     onLogout,
     isOpen,
@@ -37,7 +35,18 @@ export default function Sidebar({
                         </button>
                     </div>
 
-                    <div className="text-xs font-bold uppercase text-gray-400 px-2 mb-2">Комнаты</div>
+                    <div className="flex items-center justify-between px-2 mb-2">
+                        <span className="text-xs font-bold uppercase text-gray-400">Комнаты</span>
+                        <button
+                            type="button"
+                            onClick={onOpenCreateModal}
+                            title="Создать комнату"
+                            className="text-gray-400 hover:text-white hover:bg-[#35373c] p-1 rounded transition cursor-pointer"
+                        >
+                            <Plus className="w-4 h-4" />
+                        </button>
+                    </div>
+
                     <div className="space-y-1">
                         {rooms.map((r) => (
                             <button
@@ -46,31 +55,16 @@ export default function Sidebar({
                                     onSelectRoom(r);
                                     onClose();
                                 }}
-                                className={`w-full flex items-center gap-2 px-3 py-2.5 md:py-2 rounded-md text-sm font-medium transition cursor-pointer ${activeRoom?.id === r.id ? 'bg-[#404249] text-white' : 'text-gray-400 hover:bg-[#35373c]'
+                                className={`w-full flex items-center justify-between px-3 py-2.5 md:py-2 rounded-md text-sm font-medium transition cursor-pointer ${activeRoom?.id === r.id ? 'bg-[#404249] text-white' : 'text-gray-400 hover:bg-[#35373c]'
                                     }`}
                             >
-                                <Hash className="w-4 h-4 shrink-0" />
-                                <span className="truncate">{r.name}</span>
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <Hash className="w-4 h-4 shrink-0" />
+                                    <span className="truncate">{r.name}</span>
+                                </div>
+                                {r.password && <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0 ml-1" />}
                             </button>
                         ))}
-                    </div>
-
-                    <div className="mt-4 flex gap-1">
-                        <input
-                            type="text"
-                            placeholder="Новая комната..."
-                            value={newRoomName}
-                            onChange={(e) => setNewRoomName(e.target.value)}
-                            onKeyDown={(e) => e.key === 'Enter' && onCreateRoom()}
-                            className="w-full bg-[#1e1f22] text-sm md:text-xs text-white px-3 py-2 rounded-md focus:outline-none"
-                        />
-                        <button
-                            type="button"
-                            onClick={onCreateRoom}
-                            className="bg-[#1e1f22] hover:bg-indigo-600 px-3 py-2 rounded-md cursor-pointer"
-                        >
-                            <Plus className="w-4 h-4" />
-                        </button>
                     </div>
                 </div>
 
