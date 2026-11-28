@@ -7,6 +7,7 @@ import CreateRoomModal from './CreateRoomModal';
 import AdminModal from './AdminModal';
 import MembersModal from './MembersModal';
 import { Hash, Send, Menu, Lock, UserPlus, Ban, Users, MessageSquare } from 'lucide-react';
+import SettingsModal from './components/SettingsModal';
 
 export default function App() {
     const [user, setUser] = useState(null);
@@ -25,6 +26,7 @@ export default function App() {
     const [createModalOpen, setCreateModalOpen] = useState(false);
     const [adminModalOpen, setAdminModalOpen] = useState(false);
     const [membersModalOpen, setMembersModalOpen] = useState(false);
+    const [settingsModalOpen, setSettingsModalOpen] = useState(false);
 
     const chatEndRef = useRef(null);
 
@@ -316,6 +318,12 @@ export default function App() {
                 canManage={canManageRoom}
                 onRemoveMember={handleRemoveMember}
             />
+            <SettingsModal
+                isOpen={settingsModalOpen}
+                onClose={() => setSettingsModalOpen(false)}
+                user={user}
+                onProfileUpdate={(updated) => setProfile((prev) => ({ ...prev, ...updated }))}
+            />
             {profile.is_admin && (
                 <AdminModal isOpen={adminModalOpen} onClose={() => setAdminModalOpen(false)} rooms={visibleGroupRooms} onDeleteRoom={handleDeleteRoom} />
             )}
@@ -328,6 +336,7 @@ export default function App() {
                 onOpenCreateModal={() => setCreateModalOpen(true)}
                 onStartDm={handleStartDm}
                 onOpenAdminModal={() => setAdminModalOpen(true)}
+                onOpenSettings={() => setSettingsModalOpen(true)}
                 onDeleteRoom={handleDeleteRoom}
                 profile={profile}
                 onLogout={handlePanicLogout}

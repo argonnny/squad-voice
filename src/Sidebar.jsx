@@ -1,10 +1,13 @@
 import React from 'react';
-import { Hash, Plus, LogOut, Flame, X, Lock, Shield, Trash2, MessageSquare } from 'lucide-react';
+import { Hash, Plus, LogOut, Flame, X, Lock, Shield, Trash2, MessageSquare, Settings } from 'lucide-react';
 
 export default function Sidebar({
     rooms,
     dmRooms,
     activeRoom,
+    onOpenAdminModal,
+    onOpenSettings,
+    onDeleteRoom,
     onSelectRoom,
     onOpenCreateModal,
     onStartDm,
@@ -153,13 +156,26 @@ export default function Sidebar({
                         </div>
                         <span className="text-sm font-bold text-white truncate">{profile.username}</span>
                     </div>
-                    <button
-                        onClick={onLogout}
-                        title="Экстренный выход"
-                        className="p-2 rounded-md hover:bg-red-500/20 text-gray-400 hover:text-red-400 transition cursor-pointer"
-                    >
-                        <LogOut className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                onOpenSettings();
+                                onClose();
+                            }}
+                            title="Настройки"
+                            className="p-2 rounded-md hover:bg-[#35373c] text-gray-400 hover:text-white transition cursor-pointer"
+                        >
+                            <Settings className="w-4 h-4" />
+                        </button>
+                        <button
+                            onClick={onLogout}
+                            title="Экстренный выход"
+                            className="p-2 rounded-md hover:bg-red-500/20 text-gray-400 hover:text-red-400 transition cursor-pointer"
+                        >
+                            <LogOut className="w-4 h-4" />
+                        </button>
+                    </div>
                 </div>
             </div>
         </>

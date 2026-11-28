@@ -1,9 +1,9 @@
 ﻿import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../supabaseClient';
 
-const OWNER_EMAIL = 'твой_email@example.com';
 
-export default function SettingsModal({ isOpen, onClose, user, onProfileUpdate }) {
+export default function SettingsModal({ isOpen, onClose, user, profile, onProfileUpdate }) {
+
     const [activeTab, setActiveTab] = useState('audio');
 
     // Звук и микрофон
@@ -22,7 +22,8 @@ export default function SettingsModal({ isOpen, onClose, user, onProfileUpdate }
     const animFrameRef = useRef(null);
 
     // Профиль и уведомления
-    const [username, setUsername] = useState(user?.user_metadata?.username || '');
+    const [username, setUsername] = useState(profile?.username || user?.user_metadata?.username || '');
+
     const [avatarUrl, setAvatarUrl] = useState(user?.user_metadata?.avatar_url || '');
     const [notifyVolume, setNotifyVolume] = useState(() => Number(localStorage.getItem('sv_notify_vol') ?? 70));
     const [soundJoinLeave, setSoundJoinLeave] = useState(() => localStorage.getItem('sv_sound_join') !== 'false');
@@ -33,7 +34,8 @@ export default function SettingsModal({ isOpen, onClose, user, onProfileUpdate }
     const [roomsList, setRoomsList] = useState([]);
     const [adminLoading, setAdminLoading] = useState(false);
 
-    const isOwner = user?.email === OWNER_EMAIL || user?.user_metadata?.role === 'admin';
+    
+    const isOwner = Boolean(profile?.is_admin);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -206,7 +208,8 @@ export default function SettingsModal({ isOpen, onClose, user, onProfileUpdate }
                     )}
                 </div>
 
-                {/* Основная область */}
+            
+
                 <div className="relative flex-1 overflow-y-auto p-5 sm:p-7">
                     <button
                         onClick={() => {
@@ -251,6 +254,7 @@ export default function SettingsModal({ isOpen, onClose, user, onProfileUpdate }
                                     {audioOutputs.map((d) => (
                                         <option key={d.deviceId} value={d.deviceId}>
                                             {d.label || `Динамики ${d.deviceId.slice(0, 5)}`}
+                                           
                                         </option>
                                     ))}
                                 </select>
@@ -318,7 +322,8 @@ export default function SettingsModal({ isOpen, onClose, user, onProfileUpdate }
                             <form onSubmit={handleSaveProfile} className="space-y-4 rounded-lg bg-[#2b2d31] p-4">
                                 <div className="flex items-center gap-4">
                                     <img
-                                        src={avatarUrl || 'https://dicebear.com' + (username || 'user')}
+                                        src={avatarUrl || `https://dicebear.com{username || 'user'}`}
+
                                         alt="Аватар"
                                         className="h-14 w-14 rounded-full bg-[#1e1f22] object-cover"
                                     />

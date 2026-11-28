@@ -3,10 +3,11 @@ import { PhoneCall, PhoneOff, Mic, MicOff, ShieldAlert, VolumeX, Volume2 } from 
 
 const ICE_CONFIG = {
     iceServers: [
-        { urls: 'stun:://google.com' },
-        { urls: 'stun:://google.com' },
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
     ],
 };
+
 
 export default function VoicePanel({ profile, channel, voiceUsers }) {
     const [inVoice, setInVoice] = useState(false);
@@ -17,6 +18,25 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
     const localStreamRef = useRef(null);
     const peersRef = useRef({});
     const inVoiceRef = useRef(false);
+    const playVoiceCue = (type) => {
+        if (localStorage.getItem('sv_sound_join') === 'false') return;
+        const vol = Number(localStorage.getItem('sv_notify_vol') ?? 70) / 100;
+        if (vol <= 0) return;
+
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(type === 'join' ? 440 : 660, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(type === 'join' ? 660 : 440, ctx.currentTime + 0.15);
+        gain.gain.setValueAtTime(vol * 0.25, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.2);
+    };
+
 
     useEffect(() => {
         inVoiceRef.current = inVoice;
@@ -82,7 +102,8 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         };
 
         pc.ontrack = (e) => {
-            const stream = e.streams;
+            const stream = e.streams[0];
+
             if (stream) {
                 setRemoteStreams((prev) =>
                     prev.some((s) => s.id === remoteId) ? prev : [...prev, { id: remoteId, stream }]
@@ -95,13 +116,20 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
 
     const joinVoice = async () => {
         try {
+            const savedMicId = localStorage.getItem('sv_mic_id');
             const stream = await navigator.mediaDevices.getUserMedia({
-                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+                audio: {
+                    deviceId: savedMicId && savedMicId !== 'default' ? { exact: savedMicId } : undefined,
+                    echoCancellation: localStorage.getItem('sv_echo') !== 'false',
+                    noiseSuppression: localStorage.getItem('sv_noise') !== 'false',
+                    autoGainControl: localStorage.getItem('sv_autogain') !== 'false',
+                },
                 video: false,
             });
             localStreamRef.current = stream;
             setInVoice(true);
             setIsMuted(false);
+            playVoiceCue('join');
 
             if (channel) {
                 await channel.track({
@@ -111,7 +139,6 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
                 });
             }
 
-            // Инициируем звонок всем, кто уже в войсе
             for (const u of voiceUsers) {
                 if (u.id !== profile.id) {
                     const pc = createPeer(u.id);
@@ -125,11 +152,12 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
                 }
             }
         } catch {
-            alert('Разреши браузеру доступ к микрофону!');
+            alert('Разреши браузеру доступ к микрофону или проверь выбранное устройство в настройках!');
         }
     };
 
     const leaveVoice = async () => {
+        if (inVoiceRef.current) playVoiceCue('leave');
         if (localStreamRef.current) {
             localStreamRef.current.getTracks().forEach((t) => t.stop());
             localStreamRef.current = null;
@@ -146,10 +174,11 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         if (!localStreamRef.current) return;
         const tracks = localStreamRef.current.getAudioTracks();
         if (tracks && tracks.length > 0) {
-            tracks.enabled = !tracks.enabled;
-            setIsMuted(!tracks.enabled);
+            tracks[0].enabled = !tracks[0].enabled;
+            setIsMuted(!tracks[0].enabled);
         }
     };
+
 
     return (
         <div className="bg-[#2b2d31] px-3 py-2.5 border-b border-[#1e1f22] flex items-center justify-between flex-wrap gap-2">
@@ -218,7 +247,13 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
 function RemoteAudio({ stream, muted }) {
     const ref = useRef(null);
     useEffect(() => {
-        if (ref.current && stream) ref.current.srcObject = stream;
+        if (ref.current && stream) {
+            ref.current.srcObject = stream;
+            const speakerId = localStorage.getItem('sv_speaker_id');
+            if (speakerId && speakerId !== 'default' && typeof ref.current.setSinkId === 'function') {
+                ref.current.setSinkId(speakerId).catch(() => { });
+            }
+        }
     }, [stream]);
     useEffect(() => {
         if (ref.current) ref.current.muted = muted;
