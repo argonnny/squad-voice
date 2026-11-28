@@ -5,11 +5,13 @@ import VoicePanel from './VoicePanel';
 import Sidebar from './Sidebar';
 import CreateRoomModal from './CreateRoomModal';
 import AdminModal from './AdminModal';
-import { Hash, Send, Menu, Lock, UserPlus, Ban } from 'lucide-react';
+import MembersModal from './MembersModal';
+import { Hash, Send, Menu, Lock, UserPlus, Ban, Users, MessageSquare } from 'lucide-react';
 
 export default function App() {
     const [user, setUser] = useState(null);
     const [profile, setProfile] = useState(null);
+    const [allProfiles, setAllProfiles] = useState({});
     const [loading, setLoading] = useState(true);
 
     const [allRooms, setAllRooms] = useState([]);
@@ -22,6 +24,7 @@ export default function App() {
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [createModalOpen, setCreateModalOpen] = useState(false);
     const [adminModalOpen, setAdminModalOpen] = useState(false);
+    const [membersModalOpen, setMembersModalOpen] = useState(false);
 
     const chatEndRef = useRef(null);
 
@@ -54,23 +57,34 @@ export default function App() {
     };
 
     const loadData = async (userId) => {
-        const { data: prof } = await supabase.from('profiles').select('*').eq('id', userId).single();
-        if (prof) setProfile(prof);
+        const { data: profs } = await supabase.from('profiles').select('*');
+        let currentProf = null;
+        if (profs) {
+            const map = {};
+            profs.forEach((p) => {
+                map[p.id] = p;
+                if (p.id === userId) currentProf = p;
+            });
+            setAllProfiles(map);
+            setProfile(currentProf);
+        }
 
         const rms = await fetchRooms();
-        if (rms.length > 0 && prof) {
-            const visible = getVisibleRooms(rms, prof);
+        if (rms.length > 0 && currentProf) {
+            const visible = getGroupRooms(rms, currentProf);
             const firstOpen = visible.find((r) => !r.password) || visible;
             setActiveRoom((prev) => prev || firstOpen);
         }
         setLoading(false);
     };
 
-    const getVisibleRooms = (roomsList, prof) => {
+    // Групповые комнаты (админ видит всё, юзер — общие, свои и куда пригласили)
+    const getGroupRooms = (roomsList, prof) => {
         if (!prof) return [];
-        if (prof.is_admin) return roomsList;
+        const groups = roomsList.filter((r) => !r.is_dm);
+        if (prof.is_admin) return groups;
         const myNick = prof.username.toLowerCase();
-        return roomsList.filter((r) => {
+        return groups.filter((r) => {
             if (!r.created_by) return true;
             if (r.created_by === prof.id) return true;
             const invited = (r.invited_users || []).map((n) => n.toLowerCase());
@@ -78,7 +92,28 @@ export default function App() {
         });
     };
 
-    const visibleRooms = getVisibleRooms(allRooms, profile);
+    // Личные диалоги (ЛС) текущего пользователя
+    const getDmRooms = (roomsList, prof) => {
+        if (!prof) return [];
+        const myNick = prof.username.toLowerCase();
+        return roomsList.filter((r) => {
+            if (!r.is_dm) return false;
+            if (r.created_by === prof.id) return true;
+            const invited = (r.invited_users || []).map((n) => n.toLowerCase());
+            return invited.includes(myNick);
+        });
+    };
+
+    const getDmPartnerName = (dmRoom) => {
+        if (!dmRoom || !profile) return 'Чат';
+        if (dmRoom.created_by === profile.id) {
+            return dmRoom.invited_users?.at(0) || 'Собеседник';
+        }
+        return allProfiles[dmRoom.created_by]?.username || 'Собеседник';
+    };
+
+    const visibleGroupRooms = getGroupRooms(allRooms, profile);
+    const myDmRooms = getDmRooms(allRooms, profile);
     useEffect(() => {
         if (!activeRoom || !profile) return;
 
@@ -140,17 +175,46 @@ export default function App() {
     const handleCreateRoom = async ({ name, password }) => {
         const { data, error } = await supabase
             .from('rooms')
-            .insert([{ name, password, created_by: profile.id, invited_users: [] }])
+            .insert([{ name, password, created_by: profile.id, invited_users: [], is_dm: false }])
             .select()
             .single();
 
-        if (error) {
-            alert('Ошибка создания: ' + error.message);
-            return;
-        }
+        if (error) return alert('Ошибка создания: ' + error.message);
         if (data) {
             setAllRooms((prev) => (prev.some((r) => r.id === data.id) ? prev : [...prev, data]));
             setActiveRoom(data);
+        }
+    };
+
+    const handleStartDm = async () => {
+        const nick = prompt('Введи ник игрока, чтобы написать в ЛС или позвонить:');
+        if (!nick || !nick.trim()) return;
+        const clean = nick.trim();
+        if (clean.toLowerCase() === profile.username.toLowerCase()) {
+            return alert('Нельзя открыть ЛС с самим собой!');
+        }
+
+        const target = Object.values(allProfiles).find((p) => p.username.toLowerCase() === clean.toLowerCase());
+        if (!target) return alert('Игрок с таким ником не найден!');
+
+        const existingDm = myDmRooms.find((dm) => getDmPartnerName(dm).toLowerCase() === target.username.toLowerCase());
+        if (existingDm) {
+            setActiveRoom(existingDm);
+            setMobileMenuOpen(false);
+            return;
+        }
+
+        const { data, error } = await supabase
+            .from('rooms')
+            .insert([{ name: `DM: ${profile.username} & ${target.username}`, created_by: profile.id, invited_users: [target.username], is_dm: true }])
+            .select()
+            .single();
+
+        if (!error && data) {
+            setAllRooms((prev) => [...prev, data]);
+            setActiveRoom(data);
+            setMobileMenuOpen(false);
+            setActiveRoom(getGroupRooms(updated, profile).at(0) || null);
         }
     };
 
@@ -160,31 +224,36 @@ export default function App() {
         const updated = allRooms.filter((r) => r.id !== roomId);
         setAllRooms(updated);
         if (activeRoom?.id === roomId) {
-            const next = getVisibleRooms(updated, profile) || null;
-            setActiveRoom(next);
+            setActiveRoom(getGroupRooms(updated, profile) || null);
         }
     };
-
     const handleInviteUser = async () => {
         if (!activeRoom) return;
-        const nick = prompt('Введи игровой ник друга, чтобы открыть ему доступ в эту комнату:');
+        const nick = prompt('Введи ник друга, чтобы добавить в комнату:');
         if (!nick || !nick.trim()) return;
         const clean = nick.trim();
         const currentList = activeRoom.invited_users || [];
         if (currentList.some((n) => n.toLowerCase() === clean.toLowerCase())) {
-            alert('Этот игрок уже приглашен!');
-            return;
+            return alert('Этот игрок уже в комнате!');
         }
         const updatedList = [...currentList, clean];
-        const { error } = await supabase
-            .from('rooms')
-            .update({ invited_users: updatedList })
-            .eq('id', activeRoom.id);
+        const { error } = await supabase.from('rooms').update({ invited_users: updatedList }).eq('id', activeRoom.id);
 
         if (!error) {
-            setActiveRoom({ ...activeRoom, invited_users: updatedList });
-            setAllRooms((prev) => prev.map((r) => (r.id === activeRoom.id ? { ...r, invited_users: updatedList } : r)));
-            alert(`Игрок ${clean} добавлен в комнату!`);
+            const updatedRoom = { ...activeRoom, invited_users: updatedList };
+            setActiveRoom(updatedRoom);
+            setAllRooms((prev) => prev.map((r) => (r.id === activeRoom.id ? updatedRoom : r)));
+        }
+    };
+
+    const handleRemoveMember = async (nickToRemove) => {
+        if (!activeRoom) return;
+        const updatedList = (activeRoom.invited_users || []).filter((n) => n !== nickToRemove);
+        const { error } = await supabase.from('rooms').update({ invited_users: updatedList }).eq('id', activeRoom.id);
+        if (!error) {
+            const updatedRoom = { ...activeRoom, invited_users: updatedList };
+            setActiveRoom(updatedRoom);
+            setAllRooms((prev) => prev.map((r) => (r.id === activeRoom.id ? updatedRoom : r)));
         }
     };
 
@@ -232,31 +301,39 @@ export default function App() {
         );
     }
 
-    const canManageRoom = activeRoom && (profile.is_admin || activeRoom.created_by === profile.id);
+    const canManageRoom = activeRoom && !activeRoom.is_dm && (profile.is_admin || activeRoom.created_by === profile.id);
+    const headerTitle = activeRoom?.is_dm ? getDmPartnerName(activeRoom) : activeRoom?.name || 'Нет комнат';
+    const membersCount = activeRoom?.created_by ? (activeRoom.invited_users?.length || 0) + 1 : 'Все';
 
     return (
         <div className="h-[100dvh] bg-[#313338] text-gray-100 flex overflow-hidden select-none relative">
             <CreateRoomModal isOpen={createModalOpen} onClose={() => setCreateModalOpen(false)} onCreate={handleCreateRoom} />
+            <MembersModal
+                isOpen={membersModalOpen}
+                onClose={() => setMembersModalOpen(false)}
+                room={activeRoom}
+                creatorName={allProfiles[activeRoom?.created_by]?.username}
+                canManage={canManageRoom}
+                onRemoveMember={handleRemoveMember}
+            />
             {profile.is_admin && (
-                <AdminModal
-                    isOpen={adminModalOpen}
-                    onClose={() => setAdminModalOpen(false)}
-                    rooms={allRooms}
-                    onDeleteRoom={handleDeleteRoom}
-                />
+                <AdminModal isOpen={adminModalOpen} onClose={() => setAdminModalOpen(false)} rooms={visibleGroupRooms} onDeleteRoom={handleDeleteRoom} />
             )}
 
             <Sidebar
-                rooms={visibleRooms}
+                rooms={visibleGroupRooms}
+                dmRooms={myDmRooms}
                 activeRoom={activeRoom}
                 onSelectRoom={handleSelectRoom}
                 onOpenCreateModal={() => setCreateModalOpen(true)}
+                onStartDm={handleStartDm}
                 onOpenAdminModal={() => setAdminModalOpen(true)}
                 onDeleteRoom={handleDeleteRoom}
                 profile={profile}
                 onLogout={handlePanicLogout}
                 isOpen={mobileMenuOpen}
                 onClose={() => setMobileMenuOpen(false)}
+                getDmPartnerName={getDmPartnerName}
             />
 
             <div className="flex-1 flex flex-col min-w-0">
@@ -265,21 +342,39 @@ export default function App() {
                         <button onClick={() => setMobileMenuOpen(true)} className="md:hidden mr-2 p-1.5 rounded-md hover:bg-[#383a40]">
                             <Menu className="w-5 h-5" />
                         </button>
-                        <Hash className="w-5 h-5 text-gray-400 mr-1 shrink-0" />
-                        <span className="truncate">{activeRoom?.name || 'Нет доступных комнат'}</span>
+                        {activeRoom?.is_dm ? (
+                            <MessageSquare className="w-5 h-5 text-emerald-400 mr-1.5 shrink-0" />
+                        ) : (
+                            <Hash className="w-5 h-5 text-gray-400 mr-1 shrink-0" />
+                        )}
+                        <span className="truncate">{headerTitle}</span>
                         {activeRoom?.password && <Lock className="w-4 h-4 text-amber-400 ml-2 shrink-0" />}
                     </div>
 
-                    {canManageRoom && activeRoom?.created_by && (
-                        <button
-                            type="button"
-                            onClick={handleInviteUser}
-                            className="bg-[#383a40] hover:bg-indigo-600 text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition cursor-pointer shrink-0"
-                        >
-                            <UserPlus className="w-3.5 h-3.5" />
-                            <span className="hidden sm:inline">Пригласить</span>
-                        </button>
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                        {activeRoom && !activeRoom.is_dm && (
+                            <button
+                                type="button"
+                                onClick={() => setMembersModalOpen(true)}
+                                className="bg-[#383a40] hover:bg-[#404249] text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition cursor-pointer"
+                                title="Участники комнаты"
+                            >
+                                <Users className="w-3.5 h-3.5 text-indigo-400" />
+                                <span>{membersCount}</span>
+                            </button>
+                        )}
+
+                        {canManageRoom && activeRoom?.created_by && (
+                            <button
+                                type="button"
+                                onClick={handleInviteUser}
+                                className="bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition cursor-pointer"
+                            >
+                                <UserPlus className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Пригласить</span>
+                            </button>
+                        )}
+                    </div>
                 </div>
 
                 <VoicePanel profile={profile} channel={channel} voiceUsers={voiceUsers} />
@@ -308,7 +403,7 @@ export default function App() {
                     <div className="flex items-center bg-[#383a40] rounded-xl px-3.5 py-2.5">
                         <input
                             type="text"
-                            placeholder={`Написать в #${activeRoom?.name || 'чат'}...`}
+                            placeholder={`Написать ${activeRoom?.is_dm ? headerTitle : '#' + headerTitle}...`}
                             value={msgText}
                             onChange={(e) => setMsgText(e.target.value)}
                             className="flex-1 bg-transparent text-base md:text-sm text-white focus:outline-none min-w-0"
