@@ -32,7 +32,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
 
             try {
                 if (payload.type === 'offer') {
-                    setConnStatus('Входящее соединение...');
+                    setConnStatus('Принимаем звонок...');
                     const pc = createPeer(fromId);
                     await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
                     const answer = await pc.createAnswer();
@@ -65,6 +65,33 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         };
     }, [channel, profile?.id]);
 
+    // Страховка: если появился новый участник, а соединения с ним нет — звоним ему
+    useEffect(() => {
+        if (!inVoice || !channel || !profile?.id) return;
+
+        const timer = setTimeout(async () => {
+            for (const u of voiceUsers) {
+                if (u.id !== profile.id && !peersRef.current[u.id]) {
+                    try {
+                        setConnStatus('Соединяем с ' + u.username + '...');
+                        const pc = createPeer(u.id);
+                        const offer = await pc.createOffer();
+                        await pc.setLocalDescription(offer);
+                        channel.send({
+                            type: 'broadcast',
+                            event: 'webrtc',
+                            payload: { type: 'offer', from: profile.id, to: u.id, sdp: offer },
+                        });
+                    } catch (err) {
+                        console.error(err);
+                    }
+                }
+            }
+        }, 1200);
+
+        return () => clearTimeout(timer);
+    }, [inVoice, voiceUsers, channel, profile?.id]);
+
     const createPeer = (remoteId) => {
         if (peersRef.current[remoteId]) {
             peersRef.current[remoteId].close();
@@ -79,8 +106,8 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         }
 
         pc.onconnectionstatechange = () => {
-            if (pc.connectionState === 'connected') setConnStatus('Связь установлена');
-            if (pc.connectionState === 'failed') setConnStatus('Обрыв P2P');
+            if (pc.connectionState === 'connected') setConnStatus('Звук подключен');
+            if (pc.connectionState === 'failed') setConnStatus('Обрыв сети');
         };
 
         pc.onicecandidate = (e) => {
@@ -94,7 +121,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         };
 
         pc.ontrack = (e) => {
-            const stream = e.streams[0];
+            const stream = e.streams.at(0);
             if (stream) {
                 setConnStatus('Звук подключен');
                 setRemoteStreams((prev) => {
@@ -113,7 +140,6 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
             return;
         }
 
-        // Разблокируем аудиоконтекст на телефоне по клику пользователя
         try {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (AudioCtx) {
@@ -181,7 +207,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
 
     const toggleMute = () => {
         if (!localStreamRef.current) return;
-        const track = localStreamRef.current.getAudioTracks()[0];
+        const track = localStreamRef.current.getAudioTracks().at(0);
         if (track) {
             track.enabled = !track.enabled;
             setIsMuted(!track.enabled);
@@ -232,39 +258,29 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
                         </button>
                     </>
                 )}
-
                 {!inVoice ? (
-                    <button
-                        type="button"
-                        onClick={joinVoice}
-                        className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-2 rounded-lg flex items-center gap-1 cursor-pointer"
-                    >
-                        <PhoneCall className="w-4 h-4" /> Войс
-                    </button>
-                ) : (
-                    <button
-                        type="button"
-                        onClick={leaveVoice}
-                        className="bg-red-600 hover:bg-red-500 text-white text-xs font-bold px-3 py-2 rounded-lg flex items-center gap-1 cursor-pointer"
-                    >
-                        <PhoneOff className="w-4 h-4" /> Выйти
-                    </button>
-                )}
-            </div>
-        </div>
-    );
-}
 
-function RemoteAudio({ stream, muted }) {
-    const ref = useRef(null);
-    useEffect(() => {
-        if (ref.current && stream) {
-            ref.current.srcObject = stream;
-            ref.current.play().catch((e) => console.warn('Play blocked:', e));
-        }
-    }, [stream]);
-    useEffect(() => {
-        if (ref.current) ref.current.muted = muted;
-    }, [muted]);
-    return;
+                    Войс
+
+                ) : (
+
+                    Выйти
+
+                )}
+
+
+                );
+}
+                function RemoteAudio({stream, muted}) {
+                    const ref = useRef(null);
+                    useEffect(() => {
+                        if (ref.current && stream) {
+                    ref.current.srcObject = stream;
+                    ref.current.play().catch((e) => console.warn('Play blocked:', e));
+                }
+}, [stream]);
+useEffect(() => {
+if (ref.current) ref.current.muted = muted;
+}, [muted]);
+                return ;
 }
