@@ -117,7 +117,7 @@ export default function App() {
     const visibleGroupRooms = getGroupRooms(allRooms, profile);
     const myDmRooms = getDmRooms(allRooms, profile);
     useEffect(() => {
-        if (!activeRoom || !profile) return;
+        if (!activeRoom?.id || !profile?.id) return;
 
         supabase
             .from('messages')
@@ -142,11 +142,13 @@ export default function App() {
             )
             .on('presence', { event: 'sync' }, () => {
                 const state = roomChannel.presenceState();
-                const active = [];
+                const uniqueMap = new Map();
                 Object.values(state).forEach((list) => {
-                    list.forEach((p) => { if (p.inVoice) active.push(p); });
+                    list.forEach((p) => {
+                        if (p.inVoice) uniqueMap.set(p.id, p);
+                    });
                 });
-                setVoiceUsers(active);
+                setVoiceUsers(Array.from(uniqueMap.values()));
             })
             .subscribe();
 
@@ -155,8 +157,9 @@ export default function App() {
         return () => {
             supabase.removeChannel(roomChannel);
             setChannel(null);
+            setVoiceUsers([]);
         };
-    }, [activeRoom, profile]);
+    }, [activeRoom?.id, profile?.id]);
 
     useEffect(() => {
         chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -322,8 +325,10 @@ export default function App() {
                 isOpen={settingsModalOpen}
                 onClose={() => setSettingsModalOpen(false)}
                 user={user}
+                profile={profile}
                 onProfileUpdate={(updated) => setProfile((prev) => ({ ...prev, ...updated }))}
             />
+
             {profile.is_admin && (
                 <AdminModal isOpen={adminModalOpen} onClose={() => setAdminModalOpen(false)} rooms={visibleGroupRooms} onDeleteRoom={handleDeleteRoom} />
             )}

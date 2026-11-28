@@ -3,13 +3,26 @@ import { PhoneCall, PhoneOff, Mic, MicOff, ShieldAlert, VolumeX, Volume2 } from 
 
 const ICE_CONFIG = {
     iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:://google.com' },
+        {
+            urls: 'turn:openrelay.metered.ca:80',
+            username: 'openrelayproject',
+            credential: 'openrelayproject',
+        },
+        {
+            urls: 'turn:openrelay.metered.ca:443',
+            username: 'openrelayproject',
+            credential: 'openrelayproject',
+        },
     ],
 };
 
 
 export default function VoicePanel({ profile, channel, voiceUsers }) {
+    const uniqueVoiceUsers = Array.from(
+        new Map(voiceUsers.map((u) => [u.id, u])).values()
+    );
+
     const [inVoice, setInVoice] = useState(false);
     const [isMuted, setIsMuted] = useState(false);
     const [clutchMode, setClutchMode] = useState(false);
