@@ -17,6 +17,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
 
     const localStreamRef = useRef(null);
     const peersRef = useRef({});
+    const iceQueueRef = useRef({});
     const inVoiceRef = useRef(false);
     const playVoiceCue = (type) => {
         if (localStorage.getItem('sv_sound_join') === 'false') return;
@@ -44,7 +45,15 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
 
     // Слушаем сигналы WebRTC внутри канала комнаты
     useEffect(() => {
-        if (!channel || !profile) return;
+        if (!channel || !profile?.id) return;
+
+        const flushIceQueue = async (remoteId, pc) => {
+            const queue = iceQueueRef.current[remoteId] || [];
+            while (queue.length > 0) {
+                const candidate = queue.shift();
+                await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => { });
+            }
+        };
 
         const handleSignal = async ({ payload }) => {
             if (!inVoiceRef.current || payload.to !== profile.id) return;
@@ -53,6 +62,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
             if (payload.type === 'offer') {
                 const pc = createPeer(fromId);
                 await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+                await flushIceQueue(fromId, pc);
                 const answer = await pc.createAnswer();
                 await pc.setLocalDescription(answer);
                 channel.send({
@@ -62,11 +72,17 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
                 });
             } else if (payload.type === 'answer') {
                 const pc = peersRef.current[fromId];
-                if (pc) await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+                if (pc) {
+                    await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+                    await flushIceQueue(fromId, pc);
+                }
             } else if (payload.type === 'ice') {
                 const pc = peersRef.current[fromId];
-                if (pc && payload.candidate) {
+                if (pc && pc.remoteDescription && payload.candidate) {
                     await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => { });
+                } else if (payload.candidate) {
+                    if (!iceQueueRef.current[fromId]) iceQueueRef.current[fromId] = [];
+                    iceQueueRef.current[fromId].push(payload.candidate);
                 }
             }
         };
@@ -76,7 +92,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         return () => {
             leaveVoice();
         };
-    }, [channel, profile]);
+    }, [channel, profile?.id]);
 
     const createPeer = (remoteId) => {
         if (peersRef.current[remoteId]) {
@@ -100,19 +116,20 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
                 });
             }
         };
-
         pc.ontrack = (e) => {
             const stream = e.streams[0];
-
             if (stream) {
-                setRemoteStreams((prev) =>
-                    prev.some((s) => s.id === remoteId) ? prev : [...prev, { id: remoteId, stream }]
-                );
+                setRemoteStreams((prev) => {
+                    const filtered = prev.filter((s) => s.id !== remoteId);
+                    return [...filtered, { id: remoteId, stream }];
+                });
             }
         };
 
         return pc;
     };
+
+   
 
     const joinVoice = async () => {
         try {
@@ -164,6 +181,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         }
         Object.values(peersRef.current).forEach((pc) => pc.close());
         peersRef.current = {};
+        iceQueueRef.current = {};
         setRemoteStreams([]);
         setInVoice(false);
         setClutchMode(false);
@@ -244,19 +262,20 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
     );
 }
 
-function RemoteAudio({ stream, muted }) {
-    const ref = useRef(null);
-    useEffect(() => {
-        if (ref.current && stream) {
-            ref.current.srcObject = stream;
-            const speakerId = localStorage.getItem('sv_speaker_id');
-            if (speakerId && speakerId !== 'default' && typeof ref.current.setSinkId === 'function') {
-                ref.current.setSinkId(speakerId).catch(() => { });
+    function RemoteAudio({ stream, muted }) {
+        const ref = useRef(null);
+        useEffect(() => {
+            if (ref.current && stream) {
+                ref.current.srcObject = stream;
+                const speakerId = localStorage.getItem('sv_speaker_id');
+                if (speakerId && speakerId !== 'default' && typeof ref.current.setSinkId === 'function') {
+                    ref.current.setSinkId(speakerId).catch(() => { });
+                }
+                ref.current.play().catch((err) => console.warn('Автоплей заблокирован:', err));
             }
-        }
-    }, [stream]);
-    useEffect(() => {
-        if (ref.current) ref.current.muted = muted;
-    }, [muted]);
-    return <audio ref={ref} autoPlay playsInline />;
-}
+        }, [stream]);
+        useEffect(() => {
+            if (ref.current) ref.current.muted = muted;
+        }, [muted]);
+        return <audio ref={ref} autoPlay playsInline />;
+    }
