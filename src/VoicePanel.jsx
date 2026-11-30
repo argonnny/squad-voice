@@ -3,8 +3,9 @@ import { PhoneCall, PhoneOff, Mic, MicOff, ShieldAlert, VolumeX, Volume2 } from 
 
 const ICE_CONFIG = {
     iceServers: [
-        { urls: 'stun:://google.com' },
-        { urls: 'stun:://google.com' },
+        // ВАЖНО: было опечатка 'stun:://google.com' (двоеточие + нет порта) —
+        // браузер игнорировал такой сервер, и пиры не могли найти друг друга через NAT.
+        { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
     ],
 };
 
@@ -17,13 +18,31 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
 
     const localStreamRef = useRef(null);
     const peersRef = useRef({});
+    const makingOfferRef = useRef({}); // remoteId -> true, пока мы сами создаём offer
+    const pendingCandidatesRef = useRef({}); // remoteId -> [] кандидаты до готовности pc
     const inVoiceRef = useRef(false);
+
+    const channelRef = useRef(null);
+
+    // Добавляем накопленные ICE-кандидаты, когда у пира уже есть remote description
+    const flushCandidates = async (remoteId) => {
+        const pc = peersRef.current[remoteId];
+        if (!pc || !pc.remoteDescription) return;
+        const pending = pendingCandidatesRef.current[remoteId] || [];
+        pendingCandidatesRef.current[remoteId] = [];
+        for (const c of pending) {
+            try {
+                await pc.addIceCandidate(new RTCIceCandidate(c));
+            } catch { }
+        }
+    };
 
     useEffect(() => {
         inVoiceRef.current = inVoice;
     }, [inVoice]);
 
     useEffect(() => {
+        channelRef.current = channel;
         if (!channel || !profile?.id) return;
 
         const handleSignal = async ({ payload }) => {
@@ -33,8 +52,21 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
             try {
                 if (payload.type === 'offer') {
                     setConnStatus('Принимаем звонок...');
-                    const pc = createPeer(fromId);
+                    // Perfect negotiation: если мы одновременно с собеседником начали
+                    // создавать offer («glare»), отвечаем только «polite» сторона —
+                    // та, у кого id больше. Иначе пиры затирают друг друга и тишина.
+                    const polite = profile.id > fromId;
+                    const existing = peersRef.current[fromId];
+                    const collision = makingOfferRef.current[fromId] || (existing && existing.signalingState !== 'stable');
+                    if (collision && !polite) return; // мы dominant — игнорируем чужой offer
+                    // Создаём пира ТОЛЬКО когда готовы принять offer — иначе он остаётся
+                    // «полумёртвым» в have-remote-offer и соединение никогда не поднимается.
+                    const pc = collision ? existing : createPeer(fromId);
+                    if (collision) {
+                        makingOfferRef.current[fromId] = false;
+                    }
                     await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+                    flushCandidates(fromId);
                     const answer = await pc.createAnswer();
                     await pc.setLocalDescription(answer);
                     channel.send({
@@ -46,12 +78,14 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
                     const pc = peersRef.current[fromId];
                     if (pc && pc.signalingState === 'have-local-offer') {
                         await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+                        makingOfferRef.current[fromId] = false;
+                        flushCandidates(fromId);
                     }
                 } else if (payload.type === 'ice') {
-                    const pc = peersRef.current[fromId];
-                    if (pc && payload.candidate) {
-                        await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => { });
-                    }
+                    // Кандидаты могут прийти раньше remote description — буферизуем их
+                    const pending = (pendingCandidatesRef.current[fromId] ||= []);
+                    if (payload.candidate) pending.push(payload.candidate);
+                    flushCandidates(fromId);
                 }
             } catch (err) {
                 setConnStatus('Ошибка: ' + err.message);
@@ -61,41 +95,56 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         channel.on('broadcast', { event: 'webrtc' }, handleSignal);
 
         return () => {
+            channel.off('broadcast', { event: 'webrtc' }, handleSignal);
             leaveVoice();
         };
     }, [channel, profile?.id]);
 
-    // Страховка: если появился новый участник, а соединения с ним нет — звоним ему
+    const createAndSendOffer = async (remoteId) => {
+        const pc = createPeer(remoteId);
+        makingOfferRef.current[remoteId] = true;
+        try {
+            const offer = await pc.createOffer();
+            if (pc.signalingState !== 'have-local-offer') return; // состояние изменилось — отмена
+            await pc.setLocalDescription(offer);
+            (channelRef.current || channel)?.send({
+                type: 'broadcast',
+                event: 'webrtc',
+                payload: { type: 'offer', from: profile.id, to: remoteId, sdp: pc.localDescription },
+            });
+        } catch (err) {
+            makingOfferRef.current[remoteId] = false;
+            console.error(err);
+        }
+    };
+
+    // Страховка: если появился новый участник, а соединения с ним нет — звоним ему.
+    // Повторяем попытку раз в 5 секунд, пока все в войсе не соединены (glare-resolve).
     useEffect(() => {
         if (!inVoice || !channel || !profile?.id) return;
 
-        const timer = setTimeout(async () => {
+        const tryConnectMissing = async () => {
             for (const u of voiceUsers) {
                 if (u.id !== profile.id && !peersRef.current[u.id]) {
-                    try {
-                        setConnStatus('Соединяем с ' + u.username + '...');
-                        const pc = createPeer(u.id);
-                        const offer = await pc.createOffer();
-                        await pc.setLocalDescription(offer);
-                        channel.send({
-                            type: 'broadcast',
-                            event: 'webrtc',
-                            payload: { type: 'offer', from: profile.id, to: u.id, sdp: offer },
-                        });
-                    } catch (err) {
-                        console.error(err);
-                    }
+                    setConnStatus('Соединяем с ' + u.username + '...');
+                    await createAndSendOffer(u.id);
                 }
             }
-        }, 1200);
+        };
 
-        return () => clearTimeout(timer);
+        const firstTimer = setTimeout(tryConnectMissing, 1200);
+        const interval = setInterval(tryConnectMissing, 5000);
+        return () => {
+            clearTimeout(firstTimer);
+            clearInterval(interval);
+        };
     }, [inVoice, voiceUsers, channel, profile?.id]);
 
     const createPeer = (remoteId) => {
         if (peersRef.current[remoteId]) {
             peersRef.current[remoteId].close();
         }
+        delete pendingCandidatesRef.current[remoteId];
         const pc = new RTCPeerConnection(ICE_CONFIG);
         peersRef.current[remoteId] = pc;
 
@@ -111,8 +160,8 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         };
 
         pc.onicecandidate = (e) => {
-            if (e.candidate && channel) {
-                channel.send({
+            if (e.candidate && channelRef.current) {
+                channelRef.current.send({
                     type: 'broadcast',
                     event: 'webrtc',
                     payload: { type: 'ice', from: profile.id, to: remoteId, candidate: e.candidate },
@@ -178,14 +227,7 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         for (const u of voiceUsers) {
             if (u.id !== profile.id) {
                 setConnStatus('Звоним ' + u.username + '...');
-                const pc = createPeer(u.id);
-                const offer = await pc.createOffer();
-                await pc.setLocalDescription(offer);
-                channel.send({
-                    type: 'broadcast',
-                    event: 'webrtc',
-                    payload: { type: 'offer', from: profile.id, to: u.id, sdp: offer },
-                });
+                await createAndSendOffer(u.id);
             }
         }
     };
@@ -197,6 +239,8 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
         }
         Object.values(peersRef.current).forEach((pc) => pc.close());
         peersRef.current = {};
+        makingOfferRef.current = {};
+        pendingCandidatesRef.current = {};
         setRemoteStreams([]);
         setInVoice(false);
         inVoiceRef.current = false;
@@ -259,28 +303,37 @@ export default function VoicePanel({ profile, channel, voiceUsers }) {
                     </>
                 )}
                 {!inVoice ? (
-
-                    Войс
-
+                    <button
+                        type="button"
+                        onClick={joinVoice}
+                        className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-2 rounded-lg flex items-center gap-1 cursor-pointer"
+                    >
+                        <PhoneCall className="w-4 h-4" /> Войс
+                    </button>
                 ) : (
-
-                    Выйти
-
+                    <button
+                        type="button"
+                        onClick={leaveVoice}
+                        className="bg-red-600 hover:bg-red-500 text-white text-xs font-bold px-3 py-2 rounded-lg flex items-center gap-1 cursor-pointer"
+                    >
+                        <PhoneOff className="w-4 h-4" /> Выйти
+                    </button>
                 )}
+            </div>
+        </div>
+    );
+}
 
-
-                );
-
-                function RemoteAudio({stream, muted}) {
+function RemoteAudio({ stream, muted }) {
     const ref = useRef(null);
     useEffect(() => {
         if (ref.current && stream) {
-                    ref.current.srcObject = stream;
+            ref.current.srcObject = stream;
             ref.current.play().catch((e) => console.warn('Play blocked:', e));
         }
     }, [stream]);
     useEffect(() => {
         if (ref.current) ref.current.muted = muted;
     }, [muted]);
-                return <audio ref={ref} autoPlay playsInline />;
+    return <audio ref={ref} autoPlay playsInline />;
 }
